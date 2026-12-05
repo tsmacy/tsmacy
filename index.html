@@ -61,7 +61,11 @@
     font-size:13px; color:var(--fg); font-weight:600;
     padding:2px 0 8px 0; border-bottom:1px solid var(--line);
   }
+  .station-conditions.no-border{border-bottom:none;}
   .temp-row.no-divider{border-bottom:none;}
+  /* Tides and daylight */
+  .tide-status{font-size:15px; color:#fff; font-weight:600; margin-bottom:10px;}
+  .tide-wrap svg{display:block;}
   /* Zone forecasts */
   .zone-grid{display:grid; grid-template-columns:1fr 1fr; gap:40px;}
   .zone-col h3{font-size:17px; font-weight:700; margin:0 0 14px;}
@@ -83,11 +87,11 @@
 <body>
 
 <strong> >> <a href="https://tsmacy.github.io/tsmacy/events.html" style="color: white">Go to TSM-ACY Events Page</a></strong>
-  
+
 <header>
   <h1>South Jersey Weather</h1>
   <img src="https://townsquare.media/site/1013/files/2021/10/attachment-ts-logo-mediasouth-jersey3-white.png" width="250" height="92">
-  <div id="lastUpdated">Updated: --</font></div>
+  <div id="lastUpdated">Updated: --</div>
 </header>
 
 <section>
@@ -105,6 +109,11 @@
 </section>
 
 <section>
+  <h2 style="color: yellow;">Tides and Daylight</h2>
+  <div class="tide-wrap" id="tideDay"><div class="tide-status">Loading tides…</div></div>
+</section>
+
+<section>
   <h2 style="color: yellow;">NWS Zone Forecasts</h2>
   <div class="zone-grid">
     <div class="zone-col" id="zone-inland"><h3 style="color: lightgreen;">INLAND ATLANTIC COUNTY</h3><div class="body">Loading…</div></div>
@@ -119,7 +128,7 @@
     <tr><td><font color="white">🟠 Will Return in Spring</font></td></tr>
   </table>
 </section>
-    
+
   <!--
   <table class="surf-table" id="surfTable">
     <tr><td><font color="white">Rip Current Risk</font></td><td id="surf-rip" class="dash">—</td></tr>
@@ -140,7 +149,7 @@ const UA_HEADERS = { headers: { 'Accept': 'application/geo+json, application/ld+
 // ---------- Station config ----------
 const COUNTIES = {
   'col-atlantic': [
-    {name:'✈️ Atlantic City International Airport', type:'asos', id:'KACY'},
+    {name:'✈️ Atlantic City Intl Airport', type:'asos', id:'KACY'},
     {name:'Hammonton', type:'om', lat:39.6316, lng:-74.7995},
     {name:'Mullica Township', type:'om', lat:39.5820, lng:-74.5441},
     {name:'Egg Harbor City', type:'om', lat:39.5321, lng:-74.6585},
@@ -153,7 +162,7 @@ const COUNTIES = {
     {name:'Somers Point', type:'om', lat:39.3176, lng:-74.5996},
   ],
   'col-capemay': [
-    {name:'✈️ Rio Grande/Cape May County Airport', type:'asos', id:'KWWD'},
+    {name:'✈️ Rio Grande/Cape May Co Airport', type:'asos', id:'KWWD'},
     {name:'🌊 Ocean City Music Pier', type:'om', lat:39.2754, lng:-74.5697},
     {name:'Upper Township', type:'om', lat:39.2154, lng:-74.7432},
     {name:'Dennisville', type:'om', lat:39.1912, lng:-74.8223},
@@ -166,7 +175,7 @@ const COUNTIES = {
     {name:'Cape May (Sunset Beach)', type:'om', lat:38.9445, lng:-74.9701},
   ],
   'col-cumberland': [
-    {name:'✈️ Millville Municipal Airport', type:'asos', id:'KMIV'},
+    {name:'✈️ Millville Muni Airport', type:'asos', id:'KMIV'},
     {name:'Vineland', type:'om', lat:39.4853, lng:-75.0432},
     {name:'Maurice River Township', type:'om', lat:39.2876, lng:-75.0321},
     {name:'Port Norris', type:'om', lat:39.2398, lng:-75.0432},
@@ -211,6 +220,20 @@ async function fetchLightningRemark(id){
   }catch(e){ return null; }
 }
 
+const COMPASS_16 = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+
+// api.weather.gov reports wind in km/h and direction in degrees. Converts to mph and
+// a 16-point cardinal, with VRB when no direction is given and gusts shown only when
+// they exceed the sustained speed.
+function formatWind(kmh, gustKmh, deg){
+  if(typeof kmh !== 'number') return null;
+  const mph = Math.round(kmh * 0.621371);
+  if(mph === 0) return 'Wind calm';
+  const dir = (typeof deg === 'number') ? COMPASS_16[Math.round(deg / 22.5) % 16] : 'VRB';
+  const gust = (typeof gustKmh === 'number') ? Math.round(gustKmh * 0.621371) : null;
+  return `Wind: ${dir} ${mph} MPH` + (gust !== null && gust > mph ? `, Gusts: ${gust} MPH` : '');
+}
+
 async function fetchStationObservation(id){
   const obsPromise = (async () => {
     try{
@@ -221,6 +244,14 @@ async function fetchStationObservation(id){
       const c = props.temperature?.value;
       const tempF = (c === null || c === undefined) ? null : Math.round(cToF(c));
       const weather = props.textDescription || null;
+      // Heat index and wind chill come straight from the observation; only one can apply
+      // at a time, and both are null when conditions don't call for them.
+      let feelNote = null;
+      const hi = props.heatIndex?.value;
+      const wc = props.windChill?.value;
+      if(typeof hi === 'number') feelNote = `Heat Index: ${Math.round(cToF(hi))}°F`;
+      else if(typeof wc === 'number') feelNote = `Wind Chill: ${Math.round(cToF(wc))}°F`;
+      const wind = formatWind(props.windSpeed?.value, props.windGust?.value, props.windDirection?.value);
       // Only worth surfacing when visibility is genuinely reduced — 1 mile or less,
       // whatever the cause (fog, haze, smoke, heavy snow, etc.), not just when the
       // reported weather type happens to say "fog" or "mist".
@@ -228,7 +259,7 @@ async function fetchStationObservation(id){
       const visMeters = props.visibility?.value;
       if(typeof visMeters === 'number'){
         const miles = visMeters / 1609.34;
-        if(miles <= 1) visNote = `Visibility ${formatVisibility(miles)}`;
+        if(miles <= 1) visNote = `Visibility: ${formatVisibility(miles)}`;
       }
       // METARs post roughly hourly (occasionally sooner via SPECI); anything older than
       // 75 minutes is past due and shouldn't be presented as current on-air.
@@ -238,15 +269,15 @@ async function fetchStationObservation(id){
         const ageMin = (Date.now() - obsTime.getTime()) / 60000;
         if(ageMin > 75){
           const timeStr = obsTime.toLocaleString('en-US', { hour:'numeric', minute:'2-digit', hour12:true, timeZone:'America/New_York' });
-          staleNote = `Outdated report from ${timeStr}`;
+          staleNote = `Outdated Report from ${timeStr}`;
         }
       }
-      return { tempF, weather, visNote, staleNote };
-    }catch(e){ return { tempF: null, weather: null, visNote: null, staleNote: null }; }
+      return { tempF, weather, feelNote, wind, visNote, staleNote };
+    }catch(e){ return { tempF: null, weather: null, feelNote: null, wind: null, visNote: null, staleNote: null }; }
   })();
   const [obs, lightning] = await Promise.all([obsPromise, fetchLightningRemark(id)]);
-  const conditions = [obs.weather ? `Current Weather: ${obs.weather}` : null, lightning, obs.visNote, obs.staleNote].filter(Boolean).join(', ') || null;
-  return { tempF: obs.tempF, conditions };
+  const conditions = [obs.weather ? `Current Weather: ${obs.weather}` : null, obs.feelNote, lightning, obs.visNote, obs.staleNote].filter(Boolean).join(', ') || null;
+  return { tempF: obs.tempF, conditions, wind: obs.wind };
 }
 
 // Rounds to the nearest quarter mile and formats with fraction glyphs (¼ ½ ¾), matching
@@ -276,11 +307,18 @@ async function fetchOpenMeteo(lat,lng){
 async function renderCounty(colId, stations){
   const col = document.getElementById(colId);
   const rowPromises = stations.map(s=>{
+    if(!s.type){
+      const spacer = document.createElement('div'); spacer.className = 'temp-row'; spacer.innerHTML = '<span>&nbsp;</span>';
+      col.appendChild(spacer);
+      return Promise.resolve();
+    }
     const r=document.createElement('div'); r.className = s.type === 'asos' ? 'temp-row no-divider' : 'temp-row'; col.appendChild(r);
-    let condRow = null;
+    let condRow = null, windRow = null;
     if(s.type === 'asos'){
-      condRow = document.createElement('div'); condRow.className='station-conditions'; condRow.textContent='—';
+      condRow = document.createElement('div'); condRow.className='station-conditions no-border'; condRow.textContent='—';
       col.appendChild(condRow);
+      windRow = document.createElement('div'); windRow.className='station-conditions'; windRow.textContent='—';
+      col.appendChild(windRow);
     }
     const fetchPromise = s.type === 'asos' ? fetchStationObservation(s.id) : fetchOpenMeteo(s.lat, s.lng);
     return fetchPromise.then(result => {
@@ -288,6 +326,7 @@ async function renderCounty(colId, stations){
         const val = result.tempF;
         r.innerHTML = `<span>${s.name}</span><span class="val ${val===null?'dash':''}">${val===null?'—':val+'°F'}</span>`;
         condRow.textContent = result.conditions || '—';
+        windRow.textContent = result.wind || '—';
       } else {
         const val = result;
         r.innerHTML = `<span>${s.name}</span><span class="val ${val===null?'dash':''}">${val===null?'—':val+'°F'}</span>`;
@@ -333,6 +372,171 @@ async function renderAlerts(){
   }
 }
 
+// ---------- Tides and daylight ----------
+// Predictions come from NOAA CO-OPS at 6-minute intervals in GMT; highs and lows are
+// found from the curve itself. Cape May (8535901) is a subordinate station, so its
+// curve is drawn only if NOAA returns it.
+const TIDE_IDS = { ac:'8534720', lp:'8534836', cm:'8535901' };
+const AC_LAT = 39.3643, AC_LNG = -74.4229;
+
+async function fetchTides(id){
+  try{
+    const now = new Date();
+    const ymd = d => d.toISOString().slice(0,10).replace(/-/g,'');
+    const b = new Date(now.getTime() - 2*86400000), e = new Date(now.getTime() + 2*86400000);
+    const url = `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&format=json&datum=MLLW&units=english&time_zone=gmt&station=${id}&begin_date=${ymd(b)}&end_date=${ymd(e)}`;
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('bad status');
+    const data = await res.json();
+    if(!data.predictions) throw new Error('no predictions');
+    return data.predictions.map(p => ({ t: Date.parse(p.t.replace(' ','T') + 'Z'), h: parseFloat(p.v) }));
+  }catch(e){ return null; }
+}
+
+function heightAt(series, t){
+  if(!series || series.length < 2) return null;
+  for(let i = 1; i < series.length; i++){
+    if(series[i].t >= t){
+      const a = series[i-1], b = series[i];
+      return a.h + (b.h - a.h) * (t - a.t) / (b.t - a.t);
+    }
+  }
+  return null;
+}
+
+function trendAt(series, now){
+  const v1 = heightAt(series, now), v2 = heightAt(series, now + 10*60000);
+  if(v1 === null || v2 === null) return '—';
+  return v2 > v1 ? 'Rising' : 'Falling';
+}
+
+function findExtremes(series){
+  const out = [];
+  if(!series) return out;
+  for(let i = 1; i < series.length - 1; i++){
+    const p = series[i-1], c = series[i], n = series[i+1];
+    if(c.h > p.h && c.h >= n.h) out.push({ t: c.t, h: c.h, type: 'High' });
+    else if(c.h < p.h && c.h <= n.h) out.push({ t: c.t, h: c.h, type: 'Low' });
+  }
+  return out;
+}
+
+// Sunrise and sunset for Atlantic City on a given UTC day, computed locally so the
+// daylight band works year-round (the SRF text product is off-season in winter).
+function sunTimes(ref){
+  const rad = Math.PI/180;
+  const y = ref.getUTCFullYear(), m = ref.getUTCMonth(), d = ref.getUTCDate();
+  const dayStart = Date.UTC(y, m, d);
+  const doy = Math.floor((dayStart - Date.UTC(y,0,1)) / 86400000) + 1;
+  const g = 2*Math.PI/365*(doy-1);
+  const eqt = 229.18*(0.000075 + 0.001868*Math.cos(g) - 0.032077*Math.sin(g) - 0.014615*Math.cos(2*g) - 0.040849*Math.sin(2*g));
+  const decl = 0.006918 - 0.399912*Math.cos(g) + 0.070257*Math.sin(g) - 0.006758*Math.cos(2*g) + 0.000907*Math.sin(2*g) - 0.002697*Math.cos(3*g) + 0.00148*Math.sin(3*g);
+  const lat = AC_LAT*rad, zen = 90.833*rad;
+  const cosH = Math.cos(zen)/(Math.cos(lat)*Math.cos(decl)) - Math.tan(lat)*Math.tan(decl);
+  if(cosH < -1 || cosH > 1) return null;
+  const H = Math.acos(cosH)/rad;
+  const noon = 720 - 4*AC_LNG - eqt;
+  return { rise: dayStart + (noon - 4*H)*60000, set: dayStart + (noon + 4*H)*60000 };
+}
+
+const fmtTideTime = ms => new Date(ms).toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', timeZone:'America/New_York' });
+
+async function renderTidesDaylight(){
+  const el = document.getElementById('tideDay');
+  const [ac, lp, cm] = await Promise.all([fetchTides(TIDE_IDS.ac), fetchTides(TIDE_IDS.lp), fetchTides(TIDE_IDS.cm)]);
+  if(!ac && !lp){
+    el.innerHTML = `<div class="tide-status">Tide Data Unavailable</div>`;
+    return;
+  }
+
+  const now = Date.now();
+  const T0 = now - 6*3600000, T1 = now + 6*3600000;
+  const X0 = 150, X1 = 980, W = 1000, H = 306;
+  const xOf = t => X0 + (t - T0) / (T1 - T0) * (X1 - X0);
+  const inWin = s => (s || []).filter(p => p.t >= T0 - 600000 && p.t <= T1 + 600000);
+
+  function scaleFor(lists){
+    let mn = Infinity, mx = -Infinity;
+    lists.forEach(s => inWin(s).forEach(p => { if(p.h < mn) mn = p.h; if(p.h > mx) mx = p.h; }));
+    if(!isFinite(mn)) return null;
+    if(mx === mn) mx = mn + 1;
+    return { mn, mx };
+  }
+  const yOf = (h, top, bot, sc) => bot - (h - sc.mn) / (sc.mx - sc.mn) * (bot - top);
+  const curve = (s, top, bot, sc) => inWin(s).map((p,i) => `${i?'L':'M'}${xOf(p.t).toFixed(1)},${yOf(p.h,top,bot,sc).toFixed(1)}`).join(' ');
+  const marks = (s, top, bot, sc, color) => findExtremes(s)
+    .filter(e => e.t >= T0 && e.t <= T1)
+    .map(e => {
+      const x = xOf(e.t), y = yOf(e.h, top, bot, sc);
+      const ty = e.type === 'High' ? y - 10 : y + 16;
+      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${color}" stroke="#0a0a0a" stroke-width="2"/>` +
+             `<text x="${x.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="middle" font-size="12" fill="#ffffff">${e.type} ${fmtTideTime(e.t)}</text>`;
+    }).join('');
+
+  // Bar 1: Atlantic City (ocean), with Cape May as a faint dashed line on the same scale
+  const acTop = 40, acBot = 108;
+  const acScale = scaleFor([ac, cm]);
+  // Bar 2: Longport (bay), tides only, its own scale
+  const lpTop = 200, lpBot = 250;
+  const lpScale = scaleFor([lp]);
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Atlantic City ocean and Longport bay tide curves with daylight band, 12-hour window centered on now">`;
+  svg += `<text x="10" y="44" font-size="16" font-weight="700" fill="#ffffff">Atlantic City</text>`;
+  svg += `<text x="10" y="60" font-size="12" fill="#9a9a9a">Ocean</text>`;
+  if(cm) svg += `<text x="10" y="76" font-size="12" fill="#9a9a9a">Cape May (dashed)</text>`;
+  svg += `<text x="10" y="150" font-size="12" fill="#9a9a9a">Daylight</text>`;
+  svg += `<text x="10" y="214" font-size="16" font-weight="700" fill="#ffffff">Longport</text>`;
+  svg += `<text x="10" y="230" font-size="12" fill="#9a9a9a">Back Bay</text>`;
+
+  // Status line
+  const acTrend = trendAt(ac, now), lpTrend = trendAt(lp, now);
+  svg += `<text x="${X1}" y="22" text-anchor="end" font-size="14" font-weight="600" fill="#ffffff">Ocean ${acTrend} · Back Bay ${lpTrend} · Now ${fmtTideTime(now)}</text>`;
+
+  // Daylight band
+  const dayRects = [];
+  for(const k of [-1, 0, 1]){
+    const s = sunTimes(new Date(now + k*86400000));
+    if(s) dayRects.push(s);
+  }
+  svg += `<rect x="${X0}" y="140" width="${X1-X0}" height="14" rx="4" fill="#222222"/>`;
+  dayRects.forEach(s => {
+    const a = Math.max(s.rise, T0), b = Math.min(s.set, T1);
+    if(b > a) svg += `<rect x="${xOf(a).toFixed(1)}" y="140" width="${(xOf(b)-xOf(a)).toFixed(1)}" height="14" rx="4" fill="#BA7517"/>`;
+    if(s.rise >= T0 && s.rise <= T1) svg += `<text x="${xOf(s.rise).toFixed(1)}" y="170" text-anchor="middle" font-size="12" fill="#ffffff">Sunrise ${fmtTideTime(s.rise)}</text>`;
+    if(s.set >= T0 && s.set <= T1) svg += `<text x="${xOf(s.set).toFixed(1)}" y="170" text-anchor="middle" font-size="12" fill="#ffffff">Sunset ${fmtTideTime(s.set)}</text>`;
+  });
+
+  // Curves
+  if(acScale){
+    if(cm) svg += `<path d="${curve(cm, acTop, acBot, acScale)}" fill="none" stroke="#888780" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    if(ac){
+      svg += `<path d="${curve(ac, acTop, acBot, acScale)}" fill="none" stroke="#378ADD" stroke-width="2.5" stroke-linecap="round"/>`;
+      svg += marks(ac, acTop, acBot, acScale, '#378ADD');
+    }
+  }
+  if(lpScale && lp){
+    svg += `<path d="${curve(lp, lpTop, lpBot, lpScale)}" fill="none" stroke="#1D9E75" stroke-width="2" stroke-linecap="round"/>`;
+    svg += marks(lp, lpTop, lpBot, lpScale, '#1D9E75');
+  } else {
+    svg += `<text x="${X0}" y="230" font-size="12" fill="#9a9a9a">Bay data unavailable</text>`;
+  }
+
+  // Now line
+  const nx = xOf(now).toFixed(1);
+  svg += `<line x1="${nx}" y1="30" x2="${nx}" y2="262" stroke="#e65050" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  svg += `<text x="${nx}" y="298" text-anchor="middle" font-size="12" font-weight="700" fill="#e65050">Now</text>`;
+
+  // Time axis, every two hours
+  svg += `<line x1="${X0}" y1="262" x2="${X1}" y2="262" stroke="#444444" stroke-width="0.5"/>`;
+  for(let t = Math.ceil(T0/3600000)*3600000; t <= T1; t += 2*3600000){
+    svg += `<line x1="${xOf(t).toFixed(1)}" y1="262" x2="${xOf(t).toFixed(1)}" y2="266" stroke="#444444" stroke-width="0.5"/>`;
+    svg += `<text x="${xOf(t).toFixed(1)}" y="280" text-anchor="middle" font-size="12" fill="#9a9a9a">${fmtTideTime(t)}</text>`;
+  }
+  svg += `</svg>`;
+
+  el.innerHTML = svg;
+}
+
 // ---------- Zone forecasts (structured JSON — reliable, no text scraping) ----------
 async function fetchZonePeriods(zoneId){
   try{
@@ -352,7 +556,7 @@ function renderZoneCol(elId, dayparts){
   }
   el.innerHTML = dayparts.map(d => `<div class="daypart"><span class="label">${d.label}</span><span class="text">${d.text}</span></div>`).join('');
 }
-  
+
 // ---------- Surf summary (SRF text product — the only NWS source for these fields) ----------
 async function fetchSurfProductText(){
   try{
@@ -491,6 +695,7 @@ async function init(){
   await Promise.all([
     renderAlerts(),
     ...Object.entries(COUNTIES).map(([colId, stations]) => renderCounty(colId, stations)),
+    renderTidesDaylight(),
     renderZonesAndSurf(),
   ]);
 }
@@ -534,8 +739,8 @@ setTimeout(()=>location.reload(), 7 * 60 * 1000);
   <li><b><a href="https://www.weather.gov/wrh/TextProduct?product=tidacy" target="_blank" style="color: white;">Latest Ocean Water Temperatures</a></b></li>
   <li><b><a href="https://njbeaches.org/" target="_blank" style="color: white;">NJDEP Ocean Water Quality Map/Info</a></b></li>
 </ul>
-  
+
 </section>
-  
+
 </body>
 </html>
