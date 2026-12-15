@@ -228,7 +228,7 @@ const COMPASS_16 = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WS
 function formatWind(kmh, gustKmh, deg){
   if(typeof kmh !== 'number') return null;
   const mph = Math.round(kmh * 0.621371);
-  if(mph === 0) return 'Wind calm';
+  if(mph === 0) return 'Wind: Calm';
   const dir = (typeof deg === 'number') ? COMPASS_16[Math.round(deg / 22.5) % 16] : 'VRB';
   const gust = (typeof gustKmh === 'number') ? Math.round(gustKmh * 0.621371) : null;
   return `Wind: ${dir} ${mph} MPH` + (gust !== null && gust > mph ? `, Gusts: ${gust} MPH` : '');
