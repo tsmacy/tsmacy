@@ -714,20 +714,41 @@ async function fetchFeedXml(){
   return null;
 }
 
+// Order: the site's own feed (needs CORS), then the same proxy, then rss2json, which
+// is a CORS-enabled converter that works without a key at this volume.
+async function fetchHeadlines(){
+  const xml = await fetchFeedXml();
+  if(xml){
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const list = Array.from(doc.querySelectorAll('item')).slice(0, TICKER_MAX).map(it => ({
+      title: (it.querySelector('title')?.textContent || '').trim(),
+      link: (it.querySelector('link')?.textContent || '').trim(),
+    })).filter(h => h.title && /^https?:\/\//.test(h.link));
+    if(list.length) return list;
+  }
+  try{
+    const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(TICKER_FEED)}`);
+    if(!res.ok) throw new Error('bad status');
+    const data = await res.json();
+    if(data.status !== 'ok') throw new Error('feed error');
+    return (data.items || []).slice(0, TICKER_MAX).map(it => ({
+      title: (it.title || '').trim(),
+      link: (it.link || '').trim(),
+    })).filter(h => h.title && /^https?:\/\//.test(h.link));
+  }catch(e){
+    console.warn('Ticker: all headline sources failed', e);
+    return [];
+  }
+}
+
 async function renderTicker(){
   const track = document.getElementById('tickerTrack');
-  const xml = await fetchFeedXml();
-  const doc = xml ? new DOMParser().parseFromString(xml, 'text/xml') : null;
-  const items = doc ? Array.from(doc.querySelectorAll('item')).slice(0, TICKER_MAX) : [];
-  if(items.length === 0){
+  const headlines = await fetchHeadlines();
+  if(headlines.length === 0){
     track.textContent = 'Headlines unavailable';
     track.style.animation = 'none';
     return;
   }
-  const headlines = items.map(it => ({
-    title: (it.querySelector('title')?.textContent || '').trim(),
-    link: (it.querySelector('link')?.textContent || '').trim(),
-  })).filter(h => h.title && /^https?:\/\//.test(h.link));
 
   // Build the list once, then repeat it so the scroll loops seamlessly (-50% keyframe).
   const buildCopy = () => {
